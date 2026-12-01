@@ -7,14 +7,14 @@ import { api, type Ik } from "../api";
 import { t } from "../i18n";
 import { foutTekst, MeldingVak, RedenVeld, useLaden, type Melding } from "./gedeeld";
 
-const RECHTEN = ["accounts.view", "accounts.manage", "groups.view", "groups.manage", "audit.view", "settings.view", "settings.manage", "metadata.view", "metadata.manage", "anonimiseren.view", "classificatie.view", "classificatie.manage", "bewaartermijn.afwijken", "gemeenten.manage", "medewerkers.view", "medewerkers.manage"];
+const RECHTEN = ["accounts.view", "accounts.manage", "groups.view", "groups.manage", "audit.view", "settings.view", "settings.manage", "metadata.view", "metadata.manage", "anonimiseren.view", "classificatie.view", "classificatie.manage", "bewaartermijn.afwijken", "gemeenten.manage", "medewerkers.view", "medewerkers.manage", "vernietiging.view", "vernietiging.manage", "vernietiging.approve", "bewaren.manage"];
 
 /** Leesbare naam van een recht: onderdeel en wat je mag. */
 function rechtNaam(r: string): string {
   const [onderdeel, wat] = r.split(".");
   let o = onderdeel;
   try { o = t(`recht_${onderdeel}` as never); } catch { /* onbekend onderdeel: de technische naam */ }
-  return `${o}: ${t(wat === "view" ? "rechtBekijken" : wat === "manage" ? "rechtBeheren" : "rechtAfwijken")}`;
+  return `${o}: ${t(wat === "view" ? "rechtBekijken" : wat === "manage" ? "rechtBeheren" : wat === "approve" ? "rechtGoedkeuren" : "rechtAfwijken")}`;
 }
 
 function Rechten({ g }: { g: Groep }) {

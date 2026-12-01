@@ -11,6 +11,7 @@ import { Profiel } from "./paginas/Profiel";
 import { Nood } from "./paginas/Nood";
 import { Metadatamodel } from "./paginas/Metadatamodel";
 import { Anonimiseren } from "./paginas/Anonimiseren";
+import { Vernietiging } from "./paginas/Vernietiging";
 import { Classificatie } from "./paginas/Classificatie";
 import { initialen } from "./paginas/gedeeld";
 import { GemeenteKiezer } from "./paginas/Gemeente";
@@ -91,6 +92,7 @@ export function App() {
   else if (pad === "/instellingen" && (r.has("settings.view") || r.has("settings.manage"))) inhoud = <Instellingen ik={ik} />;
   else if ((pad === "/metadatamodel" || pad.startsWith("/metadatamodel/")) && (r.has("metadata.view") || r.has("metadata.manage"))) inhoud = <Metadatamodel ik={ik} deel={pad.slice("/metadatamodel/".length)} />;
   else if (pad === "/anonimiseren" && r.has("anonimiseren.view")) inhoud = <Anonimiseren ik={ik} />;
+  else if (pad === "/vernietiging" && ["vernietiging.view", "vernietiging.manage", "vernietiging.approve", "bewaren.manage"].some((x) => r.has(x as never))) inhoud = <Vernietiging ik={ik} />;
   else if ((pad === "/classificatiemodel" || pad.startsWith("/classificatiemodel/")) && (r.has("classificatie.view") || r.has("classificatie.manage"))) inhoud = <Classificatie ik={ik} deel={pad.slice("/classificatiemodel/".length)} />;
   else if (pad === "/profiel") inhoud = <Profiel ik={ik} opnieuw={laad} />;
   else inhoud = <Alert type="warning"><Paragraph>{t("geenRecht")}</Paragraph></Alert>;
@@ -133,7 +135,7 @@ export function App() {
               {(r.has("groups.view") || r.has("groups.manage") || r.has("accounts.manage")) && <li><L naar="/groepen">{t("groepen")}</L></li>}
               {r.has("medewerkers.view") && <li><L naar="/medewerkers">{t("medewerkers")}</L></li>}
             </ul>
-            {(r.has("metadata.view") || r.has("metadata.manage") || r.has("classificatie.view") || r.has("classificatie.manage") || r.has("anonimiseren.view")) && (
+            {(r.has("metadata.view") || r.has("metadata.manage") || r.has("classificatie.view") || r.has("classificatie.manage") || r.has("anonimiseren.view") || ["vernietiging.view", "vernietiging.manage", "vernietiging.approve", "bewaren.manage"].some((x) => r.has(x as never))) && (
               <>
                 <span className="ab-nav-kop">{t("navInformatie")}</span>
                 <ul>
@@ -150,6 +152,7 @@ export function App() {
                     </li>
                   )}
                   {r.has("anonimiseren.view") && <li><L naar="/anonimiseren">{t("anonimiseren")}</L></li>}
+                  {["vernietiging.view", "vernietiging.manage", "vernietiging.approve", "bewaren.manage"].some((x) => r.has(x as never)) && <li><L naar="/vernietiging">{t("vernietiging")}</L></li>}
                 </ul>
               </>
             )}

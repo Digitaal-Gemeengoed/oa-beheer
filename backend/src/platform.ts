@@ -63,7 +63,7 @@ export class Platform {
         throw new AppFout(502, "platform-te-oud", `Het platform kent deze functie nog niet (${methode} ${pad}). Werk het platform bij: bijwerken.sh op de server van het platform (VPS 2).`);
       }
       // Een weigering met uitleg (ongeldig, of in strijd met een planning) geven we door; de rest is een platformfout.
-      throw new AppFout([400, 409, 422].includes(r.status) && j.fout ? r.status : 502, j.fout ?? "platform-fout", j.melding ?? `Het platform gaf fout ${r.status}.`, j.details);
+      throw new AppFout([400, 403, 409, 410, 422].includes(r.status) && j.fout ? r.status : 502, j.fout ?? "platform-fout", j.melding ?? `Het platform gaf fout ${r.status}.`, j.details);
     }
     return j;
   }

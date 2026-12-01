@@ -702,3 +702,14 @@ a.ab-getalkaart:hover { border-color: var(--ab-blauw); box-shadow: 0 4px 12px rg
 .ab-tabel .ab-pil { white-space: nowrap; }
 .ab-acties { flex-wrap: nowrap; gap: 4px; }
 .ab-acties .utrecht-button { padding-inline: 10px; min-block-size: 32px; font-size: 0.875rem; white-space: nowrap; }
+
+/* Bewaren en vernietigen */
+.ab-rij { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.ab-rij [aria-pressed="true"] { font-weight: 700; text-decoration: underline; }
+.ab-kader { border-inline-start: 4px solid var(--ab-blauw-donker, #154273); padding: 8px 12px; margin: 10px 0; background: rgba(21, 66, 115, 0.04); }
+.ab-kaart + .ab-kaart { margin-block-start: 12px; }
+.ab-verklaring { margin-block-start: 8px; }
+@media print {
+  .ab-nav, nav, header, .ab-kader, button { display: none !important; }
+  .ab-verklaring { display: block; }
+}

@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.22.0 — 2026-12-01
+
+- **Bewaren en vernietigen** (Informatie → Bewaren en vernietigen): instellingen per gemeente (persoonlijke stukken en versies vernietigen, vier ogen, bewaartermijn en legal hold in de S3-opslag), kandidaten voor vernietiging en overbrenging, vernietigingslijsten opstellen, beoordelen en uitvoeren, en de verklaring van vernietiging of overbrenging om af te drukken.
+- Nieuwe rechten `vernietiging.view`, `vernietiging.manage`, `vernietiging.approve` en `bewaren.manage` (migratie 010); geef ze aan een groep. Elke handeling komt in de audit. Ontwerp: `oa-uitrol/docs/ontwerp/vernietigen.md`.
+
 ## 0.21.1 — 2026-11-26
 
 - Weigert Keycloak een handeling van het portaal, dan noemt de melding welke stap (bijvoorbeeld "het aanmaken van de gebruiker" of "het toekennen van rollen") en hoe je het nakijkt en herstelt: `sudo /opt/oa-uitrol/server/inlog.sh portaal` op VPS 3.
