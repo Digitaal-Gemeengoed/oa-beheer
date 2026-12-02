@@ -47,9 +47,15 @@ interface Detail extends Verzoek {
   taken: Taak[];
   logboek: { op: string; door: Persoon; soort: string; tekst: string }[];
 }
+interface Verwijzing { object: string; objectTitel?: string | null; status: "opgenomen" | "wacht-op-eigenaar" | "bezwaar"; eigenaar?: Persoon | null; uitkomst?: string | null }
+interface Zoekslag { id: string; vraag: string; filters: Record<string, string>; bronnen: string[]; aantal: number; toegevoegd: number; op: string; door: Persoon }
+const VERWIJZING: Record<Verwijzing["status"], [string, string]> = { opgenomen: ["opgenomen", "included"], "wacht-op-eigenaar": ["wacht op de eigenaar", "awaiting the owner"], bezwaar: ["bezwaar van de eigenaar", "owner objects"] };
 interface Stuk {
   object: string;
   titel: string;
+  via?: "dossier" | "verwijzing";
+  versie: number;
+  nieuwereVersie?: number | null;
   formaat?: string | null;
   ontbreekt: string[];
   beoordeling?: { beoordeling: "openbaar" | "deels-openbaar" | "niet-openbaar" | "reeds-openbaar"; status: "concept" | "bevestigd"; verouderd?: boolean; passages: { grond: string; aantal: number }[]; gronden: string[]; beoordeeldDoor: Persoon; bevestigdDoor?: Persoon | null } | null;
@@ -140,8 +146,8 @@ const T = {
   instelling: ["Instelling", "Setting"],
   toestemming: ["Vraag de eigenaar om toestemming voor een stuk in een Woo-dossier komt", "Ask the owner for permission before a record is added to a Woo file"],
   toestemmingUitleg: [
-    "De maker van het stuk krijgt dan een taak Toestemming. Bij bezwaar beslist de behandelaar. (Werkt zodra het zoeken en toevoegen van stukken in de assistent er is.)",
-    "The record's author then receives a Permission task. If they object, the handler decides. (Effective once searching and adding records is available in the assistant.)",
+    "Neemt iemand in de assistent (module Zoeken) een stuk van een ander op in een Woo-dossier, dan krijgt de maker een taak Toestemming en wacht het stuk. Bij bezwaar beslist de behandelaar, met een reden.",
+    "When someone in the assistant (Search module) adds another person's record to a Woo file, its author receives a Permission task and the record waits. If they object, the handler decides, with a reason.",
   ],
   stukken: ["Stukken en beoordeling", "Records and assessment"],
   geenStukken: ["Het dossier heeft nog geen stukken.", "The file has no records yet."],
@@ -150,6 +156,12 @@ const T = {
   metadataOpen: ["metadata onvolledig", "metadata incomplete"],
   concept: ["concept", "draft"],
   bevestigd: ["bevestigd", "confirmed"],
+  viaVerwijzing: ["verwijzing, versie {v} vastgezet", "reference, version {v} pinned"],
+  nieuwereVersie: ["nieuwere versie {v}", "newer version {v}"],
+  bijEigenaar: ["Bij de eigenaar", "With the owner"],
+  zoekslagen: ["Zoekslagen", "Search runs"],
+  geenZoekslagen: ["Nog geen zoekslag vastgelegd.", "No search run recorded yet."],
+  zoekslagUitleg: ["Hoe er is gezocht naar de documenten die onder het verzoek vallen (vastgelegd in de assistent, module Zoeken).", "How the documents covered by the request were searched for (recorded in the assistant, Search module)."],
   stukkenUitleg: ["Beoordelen, lakken en bevestigen gebeurt in de assistent (module Workflow); een ander dan wie beoordeelde, bevestigt.", "Assessing, redacting and confirming happens in the assistant (Workflow module); someone other than the assessor confirms."],
   geenRechtBeheer: ["Je kunt de verzoeken bekijken, niet beheren (recht woo.manage).", "You can view the requests, not manage them (permission woo.manage)."],
 } as const;
@@ -316,8 +328,10 @@ function VerzoekDetail({ id, kan, melding, sluit, naWijziging }: { id: string; k
 }
 
 function Stukken({ id }: { id: string }) {
-  const s = useLaden(() => api<{ stukken: Stuk[] }>("GET", `/api/woo/verzoeken/${id}/stukken`));
+  const s = useLaden(() => api<{ stukken: Stuk[]; verwijzingen?: Verwijzing[] }>("GET", `/api/woo/verzoeken/${id}/stukken`));
+  const z = useLaden(() => api<{ zoekslagen: Zoekslag[] }>("GET", `/api/woo/verzoeken/${id}/zoekslagen`));
   const lijst = s.data?.stukken ?? [];
+  const wachtend = (s.data?.verwijzingen ?? []).filter((v) => v.status !== "opgenomen");
   return (
     <>
       <Heading3>{tt("stukken")}</Heading3>
@@ -332,7 +346,11 @@ function Stukken({ id }: { id: string }) {
               const gronden = b ? [...new Set([...b.passages.map((q) => q.grond), ...b.gronden])].join(", ") : "";
               return (
                 <TableRow key={x.object}>
-                  <TableCell>{x.titel}{x.formaat ? <span className="ab-klein"> · {x.formaat}</span> : null}{x.ontbreekt.length > 0 && <div className="ab-klein">{tt("metadataOpen")}</div>}</TableCell>
+                  <TableCell>
+                    {x.titel}{x.formaat ? <span className="ab-klein"> · {x.formaat}</span> : null}
+                    {x.via === "verwijzing" && <div className="ab-klein">{tt("viaVerwijzing").replace("{v}", String(x.versie))}{x.nieuwereVersie ? ` · ${tt("nieuwereVersie").replace("{v}", String(x.nieuwereVersie))}` : ""}</div>}
+                    {x.ontbreekt.length > 0 && <div className="ab-klein">{tt("metadataOpen")}</div>}
+                  </TableCell>
                   <TableCell>{!b ? <StatusBadge status="neutral">{tt("nietBeoordeeld")}</StatusBadge> : b.verouderd ? <StatusBadge status="warning">{tt("nieuweVersie")}</StatusBadge> : tv(BEOORDELING[b.beoordeling]!)}</TableCell>
                   <TableCell>{gronden}</TableCell>
                   <TableCell>{b && !b.verouderd && <StatusBadge status={b.status === "bevestigd" ? "valid" : "warning"}>{tt(b.status)}</StatusBadge>}{b && <div className="ab-klein">{naam(b.status === "bevestigd" ? b.bevestigdDoor : b.beoordeeldDoor)}</div>}</TableCell>
@@ -341,6 +359,28 @@ function Stukken({ id }: { id: string }) {
             })}
           </TableBody>
         </Table>
+      )}
+      {wachtend.length > 0 && (
+        <>
+          <Heading3>{tt("bijEigenaar")}</Heading3>
+          <ul className="ab-logboek">
+            {wachtend.map((v) => (
+              <li key={v.object}>{v.objectTitel ?? v.object} · {tv(VERWIJZING[v.status])}{v.eigenaar ? ` (${naam(v.eigenaar)})` : ""}{v.uitkomst ? `: ${v.uitkomst}` : ""}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <Heading3>{tt("zoekslagen")}</Heading3>
+      <Paragraph><small>{tt("zoekslagUitleg")}</small></Paragraph>
+      {z.data && !z.data.zoekslagen.length && <Paragraph>{tt("geenZoekslagen")}</Paragraph>}
+      {z.data && z.data.zoekslagen.length > 0 && (
+        <ul className="ab-logboek">
+          {z.data.zoekslagen.map((q) => (
+            <li key={q.id}>
+              <span className="ab-klein">{tijd(q.op)} · {naam(q.door)}</span> “{q.vraag}”{Object.keys(q.filters).length ? ` (${Object.entries(q.filters).map(([k, w]) => `${k}: ${w}`).join(", ")})` : ""} · {q.bronnen.join(", ")} · {q.aantal} / {q.toegevoegd}
+            </li>
+          ))}
+        </ul>
       )}
     </>
   );

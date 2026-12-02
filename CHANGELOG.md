@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.25.0 — 2026-12-02
+
+- Woo-verzoeken, bij een verzoek: per stuk of het in het dossier staat of via een verwijzing (met de vastgezette versie), wat er bij de eigenaar ligt, en de zoekslagen. De toelichting bij *toestemming van de eigenaar* zegt nu hoe het werkt.
+
 ## 0.24.0 — 2026-12-02
 
 - Woo-verzoeken, bij een verzoek: de stukken met hun beoordeling, de gronden en wie beoordeelde of bevestigde.
