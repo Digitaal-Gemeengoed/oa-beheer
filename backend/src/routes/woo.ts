@@ -81,6 +81,12 @@ export async function wooRoutes(app: FastifyInstance): Promise<void> {
     return platformVan(req).vraag("GET", `/procedures/${req.params.id}`, req.persoon!);
   });
 
+  /** De stukken van het dossier met hun beoordeling (fase 2). */
+  app.get<{ Params: { id: string } }>("/api/woo/verzoeken/:id/stukken", { schema: { params: ID } }, async (req) => {
+    eenVan(req, "woo.view", "woo.manage");
+    return platformVan(req).vraag("GET", `/procedures/${req.params.id}/stukken`, req.persoon!);
+  });
+
   app.post<{ Params: { id: string; actie: "afronden" | "wijzigen" }; Body: { coordinator?: { sub: string; naam?: string } | null; behandelaar?: { sub: string; naam?: string } | null } }>(
     "/api/woo/verzoeken/:id/:actie",
     {

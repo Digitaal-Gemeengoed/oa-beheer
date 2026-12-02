@@ -24,6 +24,7 @@ const nepPlatform = {
     aanroepen.push({ methode, pad, lichaam, gemeente: persoon.gemeente });
     if (pad.startsWith("/procedures?")) return { procedures: [{ id: ID, kenmerk: "W-2026-042", termijn: { stand: "let-op" } }] };
     if (pad === `/procedures/${ID}`) return { id: ID, taken: [], logboek: [] };
+    if (pad === `/procedures/${ID}/stukken`) return { stukken: [{ object: ID, titel: "Brief", ontbreekt: [], beoordeling: null }] };
     if (pad === "/gemeente/instellingen") {
       if (methode === "PUT") instellingen = { ...instellingen, ...(lichaam as Record<string, boolean>) };
       return instellingen;
@@ -77,6 +78,8 @@ test("verzoeken bekijken: met woo.view, voor de eigen gemeente; zonder recht nie
   assert.equal(r.json().procedures[0].kenmerk, "W-2026-042");
   assert.deepEqual(aanroepen[0], { methode: "GET", pad: "/procedures?status=alle", lichaam: undefined, gemeente: "haarlem" });
   assert.equal((await vraag(cookie["kijk@haarlem.nl"]!, "GET", `/api/woo/verzoeken/${ID}`)).statusCode, 200);
+  assert.equal((await vraag(cookie["kijk@haarlem.nl"]!, "GET", `/api/woo/verzoeken/${ID}/stukken`)).json().stukken[0].titel, "Brief");
+  assert.equal((await vraag(cookie["audit@haarlem.nl"]!, "GET", `/api/woo/verzoeken/${ID}/stukken`)).statusCode, 403);
   assert.equal((await vraag(cookie["audit@haarlem.nl"]!, "GET", "/api/woo/verzoeken")).statusCode, 403);
   assert.equal((await vraag(cookie["kijk@haarlem.nl"]!, "GET", "/api/woo/verzoeken?status=raar")).statusCode, 400);
 });

@@ -47,6 +47,19 @@ interface Detail extends Verzoek {
   taken: Taak[];
   logboek: { op: string; door: Persoon; soort: string; tekst: string }[];
 }
+interface Stuk {
+  object: string;
+  titel: string;
+  formaat?: string | null;
+  ontbreekt: string[];
+  beoordeling?: { beoordeling: "openbaar" | "deels-openbaar" | "niet-openbaar" | "reeds-openbaar"; status: "concept" | "bevestigd"; verouderd?: boolean; passages: { grond: string; aantal: number }[]; gronden: string[]; beoordeeldDoor: Persoon; bevestigdDoor?: Persoon | null } | null;
+}
+const BEOORDELING: Record<string, [string, string]> = {
+  openbaar: ["openbaar", "public"],
+  "deels-openbaar": ["deels openbaar", "partly public"],
+  "niet-openbaar": ["niet openbaar", "not public"],
+  "reeds-openbaar": ["reeds openbaar", "already public"],
+};
 interface Werkgroep { id: string; naam: string; omschrijving?: string | null; leden: Persoon[]; vervallen?: string | null }
 
 const STAPPEN: Record<string, [string, string]> = {
@@ -130,6 +143,14 @@ const T = {
     "De maker van het stuk krijgt dan een taak Toestemming. Bij bezwaar beslist de behandelaar. (Werkt zodra het zoeken en toevoegen van stukken in de assistent er is.)",
     "The record's author then receives a Permission task. If they object, the handler decides. (Effective once searching and adding records is available in the assistant.)",
   ],
+  stukken: ["Stukken en beoordeling", "Records and assessment"],
+  geenStukken: ["Het dossier heeft nog geen stukken.", "The file has no records yet."],
+  nietBeoordeeld: ["niet beoordeeld", "not assessed"],
+  nieuweVersie: ["nieuwe versie", "new version"],
+  metadataOpen: ["metadata onvolledig", "metadata incomplete"],
+  concept: ["concept", "draft"],
+  bevestigd: ["bevestigd", "confirmed"],
+  stukkenUitleg: ["Beoordelen, lakken en bevestigen gebeurt in de assistent (module Workflow); een ander dan wie beoordeelde, bevestigt.", "Assessing, redacting and confirming happens in the assistant (Workflow module); someone other than the assessor confirms."],
   geenRechtBeheer: ["Je kunt de verzoeken bekijken, niet beheren (recht woo.manage).", "You can view the requests, not manage them (permission woo.manage)."],
 } as const;
 const tt = (k: keyof typeof T): string => T[k][taal() === "en" ? 1 : 0];
@@ -256,6 +277,7 @@ function VerzoekDetail({ id, kan, melding, sluit, naWijziging }: { id: string; k
         {v.verdaagd && <><dt>{tt("verdaagd")}</dt><dd>{v.verdaagdReden}</dd></>}
         {v.opschortingen.length > 0 && <><dt>{tt("opschortingen")}</dt><dd>{v.opschortingen.map((o) => `${datum(o.van)} – ${o.tot ? datum(o.tot) : "…"}${o.reden ? ` (${o.reden})` : ""}`).join("; ")}</dd></>}
       </dl>
+      <Stukken id={id} />
       <Heading3>{tt("taken")}</Heading3>
       {!v.taken.length ? (
         <Paragraph>{tt("geenTaken")}</Paragraph>
@@ -290,6 +312,37 @@ function VerzoekDetail({ id, kan, melding, sluit, naWijziging }: { id: string; k
         </div>
       )}
     </div>
+  );
+}
+
+function Stukken({ id }: { id: string }) {
+  const s = useLaden(() => api<{ stukken: Stuk[] }>("GET", `/api/woo/verzoeken/${id}/stukken`));
+  const lijst = s.data?.stukken ?? [];
+  return (
+    <>
+      <Heading3>{tt("stukken")}</Heading3>
+      <Paragraph><small>{tt("stukkenUitleg")}</small></Paragraph>
+      {s.fout && <Alert type="error"><Paragraph>{s.fout}</Paragraph></Alert>}
+      {s.data && !lijst.length && <Paragraph>{tt("geenStukken")}</Paragraph>}
+      {lijst.length > 0 && (
+        <Table>
+          <TableBody>
+            {lijst.map((x) => {
+              const b = x.beoordeling;
+              const gronden = b ? [...new Set([...b.passages.map((q) => q.grond), ...b.gronden])].join(", ") : "";
+              return (
+                <TableRow key={x.object}>
+                  <TableCell>{x.titel}{x.formaat ? <span className="ab-klein"> · {x.formaat}</span> : null}{x.ontbreekt.length > 0 && <div className="ab-klein">{tt("metadataOpen")}</div>}</TableCell>
+                  <TableCell>{!b ? <StatusBadge status="neutral">{tt("nietBeoordeeld")}</StatusBadge> : b.verouderd ? <StatusBadge status="warning">{tt("nieuweVersie")}</StatusBadge> : tv(BEOORDELING[b.beoordeling]!)}</TableCell>
+                  <TableCell>{gronden}</TableCell>
+                  <TableCell>{b && !b.verouderd && <StatusBadge status={b.status === "bevestigd" ? "valid" : "warning"}>{tt(b.status)}</StatusBadge>}{b && <div className="ab-klein">{naam(b.status === "bevestigd" ? b.bevestigdDoor : b.beoordeeldDoor)}</div>}</TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      )}
+    </>
   );
 }
 

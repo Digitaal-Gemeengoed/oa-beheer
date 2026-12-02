@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.24.0 — 2026-12-02
+
+- Woo-verzoeken, bij een verzoek: de stukken met hun beoordeling, de gronden en wie beoordeelde of bevestigde.
+
 ## 0.23.0 — 2026-12-02
 
 - Nieuw onderdeel *Woo-verzoeken* (onder Informatie): tellers per stand van de termijn, de lopende (of alle) verzoeken met de meest dringende bovenaan, per verzoek de termijn, de taken en het logboek, en afronden. Werkgroepen beheren, met leden uit Keycloak. De instelling *toestemming van de eigenaar vragen* (voor fase 3).
