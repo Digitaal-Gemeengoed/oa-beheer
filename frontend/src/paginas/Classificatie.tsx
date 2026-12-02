@@ -1076,6 +1076,12 @@ function Voorbeeld({ config, lijst, versie }: { config: Config; lijst: Selectiel
               </>
             )}
 
+            {!gekozen && config.attributen.length > 0 && (
+              <p className="md-paneel-hulp cl-pv-voorstel">
+                {en ? "After choosing a class, the panel also asks: " : "Na het kiezen van een klasse vraagt het paneel ook: "}
+                {config.attributen.map((a) => `${a.label || a.sleutel}${standaardVan(a)?.alleenBijBlijvend ? (en ? " (only for permanent retention)" : " (alleen bij blijvend bewaren)") : ""}`).join(", ")}.
+              </p>
+            )}
             {gekozen && (
               <div className="cl-pv-gekozen">
                 <div className="cl-pv-titel">{gekozenSteun ? steunKop(gekozenSteun) : `${gekozen.id} ${gekozen.naam}`}</div>

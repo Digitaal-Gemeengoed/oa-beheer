@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 0.22.1 — 2026-12-02
+
+- Classificatiemodel, *Zo ziet de medewerker het*: zolang er geen klasse gekozen is, staat er welke attributen het paneel na de keuze vraagt.
+
 ## 0.22.0 — 2026-12-01
 
 - **Bewaren en vernietigen** (Informatie → Bewaren en vernietigen): instellingen per gemeente (persoonlijke stukken en versies vernietigen, vier ogen, bewaartermijn en legal hold in de S3-opslag), kandidaten voor vernietiging en overbrenging, vernietigingslijsten opstellen, beoordelen en uitvoeren, en de verklaring van vernietiging of overbrenging om af te drukken.
