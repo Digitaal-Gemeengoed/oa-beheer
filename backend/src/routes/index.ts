@@ -13,6 +13,7 @@ import { classificatieRoutes } from "./classificatie.js";
 import { gemeenteRoutes } from "./gemeenten.js";
 import { medewerkerRoutes } from "./medewerkers.js";
 import { vernietigingRoutes } from "./vernietiging.js";
+import { wooRoutes } from "./woo.js";
 
 /** Alle routes, in volgorde; de toegangscontrole eerst. */
-export const routes: ((app: FastifyInstance) => Promise<void>)[] = [toegang, authRoutes, noodRoutes, accountRoutes, groepRoutes, profielRoutes, auditRoutes, instellingRoutes, metadatamodelRoutes, anonimiserenRoutes, classificatieRoutes, gemeenteRoutes, medewerkerRoutes, vernietigingRoutes];
+export const routes: ((app: FastifyInstance) => Promise<void>)[] = [toegang, authRoutes, noodRoutes, accountRoutes, groepRoutes, profielRoutes, auditRoutes, instellingRoutes, metadatamodelRoutes, anonimiserenRoutes, classificatieRoutes, gemeenteRoutes, medewerkerRoutes, vernietigingRoutes, wooRoutes];

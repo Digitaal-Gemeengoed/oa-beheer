@@ -45,6 +45,8 @@ const T = {
   recht_medewerkers: ["Medewerkers (PPL-niveau)", "Staff (PPL clearance)"],
   recht_vernietiging: ["Vernietigingslijsten", "Destruction lists"],
   recht_bewaren: ["Bewaren en vernietigen (instellingen)", "Retention and destruction (settings)"],
+  recht_woo: ["Woo-verzoeken", "FOI requests"],
+  woo: ["Woo-verzoeken", "FOI requests"],
   vernietiging: ["Bewaren en vernietigen", "Retention and destruction"],
   medewerkers: ["Medewerkers", "Staff"],
   medewerkersUitleg: ["De medewerkers van {gemeente} in Keycloak: hun inlogaccount voor de Office Assistent en dit portaal, hun rollen en hun niveau voor persoonsgegevens (PPL). Het niveau bepaalt welke originele waarden achter de plaatshouders iemand mag zien, ook in stukken die hij zelf heeft geanonimiseerd. Wie hier staat: wie lid is van de gemeente (op e-maildomein) of het attribuut gemeente heeft.", "The staff of {gemeente} in Keycloak: their sign-in account for the Office Assistant and this portal, their roles and their clearance for personal data (PPL). The level decides which original values behind the placeholders someone may see, also in documents they anonymised themselves. Listed: members of the municipality (by email domain) and users with the gemeente attribute."],

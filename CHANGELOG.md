@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.23.0 — 2026-12-02
+
+- Nieuw onderdeel *Woo-verzoeken* (onder Informatie): tellers per stand van de termijn, de lopende (of alle) verzoeken met de meest dringende bovenaan, per verzoek de termijn, de taken en het logboek, en afronden. Werkgroepen beheren, met leden uit Keycloak. De instelling *toestemming van de eigenaar vragen* (voor fase 3).
+- Rechten `woo.view` en `woo.manage` (migratie 011).
+
 ## 0.22.1 — 2026-12-02
 
 - Classificatiemodel, *Zo ziet de medewerker het*: zolang er geen klasse gekozen is, staat er welke attributen het paneel na de keuze vraagt.
