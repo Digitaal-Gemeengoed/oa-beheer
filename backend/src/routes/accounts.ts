@@ -12,6 +12,20 @@ const UUID = { type: "string", pattern: "^[0-9a-fA-F-]{36}$" } as const;
 const REDEN = { type: "string", minLength: 5, maxLength: 1000 } as const;
 const STATUS = { enum: ["actief", "geblokkeerd", "gedeactiveerd"] } as const;
 /** De gemeenten van een account: een lijst, of null = alle (GR-breed). */
+const GEMEENTE = { type: "string", pattern: "^[a-z0-9-]{2,40}$" } as const;
+/** Ook meteen een medewerker in Keycloak (inlogaccount voor de Office Assistent en dit portaal). */
+const MEDEWERKER = {
+  type: "object", required: ["voornaam", "achternaam", "niveau", "gemeente"], additionalProperties: false,
+  properties: {
+    voornaam: { type: "string", minLength: 1, maxLength: 100 },
+    achternaam: { type: "string", minLength: 1, maxLength: 100 },
+    niveau: { type: "integer", minimum: 0, maximum: 3 },
+    /** De thuisgemeente: daarin werkt de medewerker in de Office Assistent. */
+    gemeente: GEMEENTE,
+    /** Lid van deze gemeenten (Keycloak Organizations); de thuisgemeente hoort erbij. */
+    gemeenten: { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: GEMEENTE },
+  },
+} as const;
 const BEREIK = { anyOf: [{ type: "null" }, { type: "array", minItems: 1, maxItems: 100, uniqueItems: true, items: { type: "string", pattern: "^[a-z0-9-]{2,40}$" } }] } as const;
 
 /** Een beheerder ziet zichzelf en de accounts binnen zijn bereik. */
@@ -20,11 +34,49 @@ const zichtbaar = (p: { id: string; bereik: string[] | null }, a: { id: string; 
 /** De uitnodiging voor het portaal; bij opnieuw sturen dezelfde tekst. */
 function uitnodiging(van: string, email: string, taal: string, herkomst: string) {
   return taal === "en"
-    ? bericht([email], "You have access to the Office Assistant admin portal", [`${van} has given you access to ${herkomst}.`, "You sign in with your municipality account (Keycloak), the same as for the Office Assistant. If you have not set that up yet, you will receive a separate email from Keycloak to choose a password and link your authenticator app.", `Sign in: ${herkomst}/`])
-    : bericht([email], "Je hebt toegang tot het beheerportaal van de Office Assistent", [`${van} heeft je toegang gegeven tot ${herkomst}.`, "Je logt in met je account van de gemeente (Keycloak), hetzelfde als voor de Office Assistent. Heb je dat nog niet ingesteld, dan krijg je van Keycloak een aparte mail om een wachtwoord te kiezen en je authenticator-app te koppelen.", `Inloggen: ${herkomst}/`]);
+    ? bericht([email], "You have access to the Office Assistant admin portal", [`${van} has given you access to ${herkomst}.`, "You sign in with your municipality account (Keycloak), the same as for the Office Assistant. If you do not have a sign-in account yet, you will receive a separate email from Keycloak to choose a password and link your authenticator app once it has been created for you.", `Sign in: ${herkomst}/`])
+    : bericht([email], "Je hebt toegang tot het beheerportaal van de Office Assistent", [`${van} heeft je toegang gegeven tot ${herkomst}.`, "Je logt in met je account van de gemeente (Keycloak), hetzelfde als voor de Office Assistent. Heb je nog geen inlogaccount, dan krijg je van Keycloak een aparte mail om een wachtwoord te kiezen en je authenticator-app te koppelen, zodra het voor je is aangemaakt.", `Inloggen: ${herkomst}/`]);
 }
+/** Wat er met de medewerker gebeurde bij het aanmaken van een account. */
+type MedewerkerUitkomst =
+  | { aangemaakt: true; mail: boolean; gemeenten: string[]; zonderOrganisatie: string[] }
+  | { aangemaakt: false; bestondAl: true }
+  | { aangemaakt: false; fout: string };
+
 export async function accountRoutes(app: FastifyInstance): Promise<void> {
   const d = app.diensten;
+
+  /**
+   * Ook een medewerker in Keycloak, met de thuisgemeente als attribuut. Bij meer
+   * gemeenten: lid van de organisatie van elk daarvan, de thuisgemeente inbegrepen
+   * (anders kan de Office Assistent de thuisgemeente niet vaststellen). Gaat dit
+   * mis, dan blijft het account bestaan; de beheerder maakt de medewerker dan aan
+   * op de pagina Medewerkers.
+   */
+  const maakOokMedewerker = async (
+    req: FastifyRequest,
+    account: string,
+    email: string,
+    mw: { voornaam: string; achternaam: string; niveau: 0 | 1 | 2 | 3; gemeente: string },
+    gemeenten: string[],
+  ): Promise<MedewerkerUitkomst> => {
+    const kc = d.keycloak!;
+    const p = req.persoon!;
+    try {
+      if (await kc.bestaat(email)) return { aangemaakt: false, bestondAl: true };
+      const { medewerker, mail } = await kc.maakMedewerker({ email, voornaam: mw.voornaam.trim(), achternaam: mw.achternaam.trim(), gemeente: mw.gemeente, niveau: mw.niveau });
+      const zonderOrganisatie: string[] = [];
+      if (gemeenten.length > 1) for (const g of gemeenten) if (!(await kc.voegToeAanGemeente(medewerker.id, g))) zonderOrganisatie.push(g);
+      await schrijfAudit(d.pool, {
+        account: p.id, email: p.email, actie: "medewerker.aangemaakt", doel: medewerker.id, ip: req.ip, resultaat: "ok",
+        details: { gemeente: mw.gemeente, gemeenten, medewerker: email, niveau: mw.niveau, via: "account", account, reden: req.body && (req.body as { reden?: string }).reden, mail },
+      });
+      return { aangemaakt: true, mail, gemeenten, zonderOrganisatie };
+    } catch (e) {
+      req.log.error({ fout: (e as Error).message }, "medewerker bij account niet aangemaakt");
+      return { aangemaakt: false, fout: (e as Error).message };
+    }
+  };
 
   /** Alleen gemeenten van de inrichting, en alleen binnen je eigen bereik; "alle" alleen GR-breed. */
   const toetsBereik = (req: FastifyRequest, bereik: string[] | null) => {
@@ -64,7 +116,12 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /** Een account toevoegen. Nooit door zelf aan te melden; de persoon logt in via Keycloak met dit e-mailadres. */
-  app.post<{ Body: { email: string; naam: string; taal: "nl" | "en"; groepen: string[]; gemeenten?: string[] | null; reden: string } }>(
+  app.post<{
+    Body: {
+      email: string; naam: string; taal: "nl" | "en"; groepen: string[]; gemeenten?: string[] | null; reden: string;
+      medewerker?: { voornaam: string; achternaam: string; niveau: 0 | 1 | 2 | 3; gemeente: string; gemeenten?: string[] };
+    };
+  }>(
     "/api/accounts",
     {
       schema: {
@@ -79,18 +136,28 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
             groepen: { type: "array", maxItems: 20, items: UUID, uniqueItems: true },
             gemeenten: BEREIK,
             reden: REDEN,
+            medewerker: MEDEWERKER,
           },
         },
       },
     },
     async (req, antwoord) => {
       vereis(req, "accounts.manage");
+      const mw = req.body.medewerker;
       const p = req.persoon!;
       const groepen = await laadGroepen(d.pool, req.body.groepen);
       for (const g of groepen) weigerAls(magGroepGeven(p, g));
       // Zonder keuze: de gemeente die je nu beheert (of GR-breed als de inrichting geen gemeenten noemt).
       const bereik = req.body.gemeenten !== undefined ? req.body.gemeenten : p.gemeente ? [p.gemeente] : null;
       toetsBereik(req, bereik);
+      // De medewerker: alleen met het recht op medewerkers, in gemeenten van het account (en dus binnen je eigen bereik).
+      const mwGemeenten = mw ? [...new Set([mw.gemeente, ...(mw.gemeenten ?? [])])] : [];
+      if (mw) {
+        vereis(req, "medewerkers.manage");
+        if (!d.keycloak) throw new AppFout(409, "keycloak-uit", "Het portaal is niet met Keycloak verbonden (beheer.sh keycloak op VPS 1); maak het account zonder medewerker aan.");
+        toetsBereik(req, mwGemeenten);
+        if (bereik && mwGemeenten.some((g) => !bereik.includes(g))) throw new AppFout(400, "medewerker-buiten-bereik", "De medewerker kan alleen in gemeenten waar het account bij hoort.");
+      }
       const email = req.body.email.toLowerCase();
       const id = await inTransactie(d.pool, async (c) => {
         const bestaat = await c.query("SELECT 1 FROM accounts WHERE email = $1", [email]);
@@ -100,8 +167,11 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
         await schrijfAudit(c, { account: p.id, email: p.email, actie: "account.aangemaakt", doel: nieuw, ip: req.ip, resultaat: "ok", details: { email, naam: req.body.naam, groepen: groepen.map((g) => g.naam), gemeenten: bereik ?? "alle", reden: req.body.reden } });
         return nieuw;
       });
+      // Eerst de medewerker, zodat de uitnodiging en de mail van Keycloak kort na elkaar komen.
+      let medewerker: MedewerkerUitkomst | undefined;
+      if (mw) medewerker = await maakOokMedewerker(req, id, email, mw, mwGemeenten);
       await d.mailer.verstuur(uitnodiging(p.naam, email, req.body.taal, d.config.herkomst)).catch((e) => req.log.error({ fout: (e as Error).message }, "uitnodiging niet verstuurd"));
-      return antwoord.code(201).send({ id });
+      return antwoord.code(201).send({ id, ...(medewerker ? { medewerker } : {}) });
     },
   );
 

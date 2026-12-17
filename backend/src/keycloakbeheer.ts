@@ -280,6 +280,19 @@ export class KeycloakBeheer {
     return { medewerker: this.naarMedewerker(g, await this.rollenVan(g.id)), mail };
   }
 
+  /**
+   * Lid maken van de organisatie van een gemeente in Keycloak, ook als het
+   * e-maildomein er niet bij hoort (een bewuste keuze van de beheerder). Geeft
+   * false als de gemeente geen organisatie in Keycloak heeft.
+   */
+  async voegToeAanGemeente(id: string, gemeente: string): Promise<boolean> {
+    const o = (await this.organisaties()).find((x) => x.alias === gemeente);
+    if (!o) return false;
+    const al = await this.vraag<Gebruiker | null>("GET", `/organizations/${encodeURIComponent(o.id)}/members/${encodeURIComponent(id)}`, undefined, null);
+    if (!al) await this.vraag("POST", `/organizations/${encodeURIComponent(o.id)}/members`, id);
+    return true;
+  }
+
   /** In- of uitschakelen. Uitschakelen beëindigt ook alle sessies (en via het uitlogbericht die in de Office Assistent). */
   async zetActief(id: string, actief: boolean): Promise<void> {
     await this.vraag("PUT", `/users/${encodeURIComponent(id)}`, { enabled: actief });

@@ -82,7 +82,7 @@ export function App() {
   let inhoud: ReactNode;
   if (pad === "/") inhoud = <Dashboard ik={ik} />;
   else if (pad === "/accounts" && r.has("accounts.view")) inhoud = <Accounts ik={ik} />;
-  else if (pad === "/accounts/nieuw" && r.has("accounts.manage")) inhoud = <NieuwAccount />;
+  else if (pad === "/accounts/nieuw" && r.has("accounts.manage")) inhoud = <NieuwAccount ik={ik} />;
   else if (pad === "/accounts/gepland" && r.has("accounts.view")) inhoud = <GeplandeWijzigingen />;
   else if (pad === "/accounts/sessies" && r.has("accounts.view") && ik.niveau >= 3) inhoud = <Sessies />;
   else if (/^\/accounts\/[0-9a-f-]{36}$/i.test(pad) && r.has("accounts.view")) inhoud = <AccountDetail ik={ik} id={pad.split("/")[2]!} />;

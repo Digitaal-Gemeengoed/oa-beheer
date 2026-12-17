@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 0.26.0 — 2026-12-17
+
+- Account toevoegen: met het vinkje *Ook een inlogaccount voor de Office Assistent aanmaken (medewerker)* maakt het portaal meteen de medewerker in Keycloak aan, zoals de pagina Medewerkers: voornaam, achternaam, niveau (PPL) en de mail van Keycloak om een wachtwoord en de authenticator in te stellen. Alleen met het recht *medewerkers beheren*, en alleen in gemeenten van het account.
+  - Meer gemeenten: de medewerker wordt lid van de organisatie van elk daarvan in Keycloak, de thuisgemeente inbegrepen, en heeft de thuisgemeente als attribuut. In de Office Assistent werkt hij in de thuisgemeente; kiezen bij het inloggen volgt.
+  - Bestaat het inlogaccount al, dan blijft het zoals het is. Lukt het in Keycloak niet, dan blijft het account bestaan en zegt de pagina van het account wat er misging.
+  - In de audit: `medewerker.aangemaakt` met `via: account`.
+- De uitnodiging voor het portaal belooft de mail van Keycloak niet meer als er nog geen inlogaccount is: die komt *zodra het is aangemaakt*. Zonder inlogaccount kwam er geen mail, en werkte *Wachtwoord vergeten* ook niet (Keycloak verstuurt dan bewust niets).
+
 ## 0.25.0 — 2026-12-02
 
 - Woo-verzoeken, bij een verzoek: per stuk of het in het dossier staat of via een verwijzing (met de vastgezette versie), wat er bij de eigenaar ligt, en de zoekslagen. De toelichting bij *toestemming van de eigenaar* zegt nu hoe het werkt.

@@ -21,7 +21,7 @@ const cookie: Record<string, string> = {};
 const U = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
 const ROL: Record<string, string> = { medewerker: "r-m", beheerder: "r-b", vrijgever: "r-v", "ppl-1": "r-1", "ppl-2": "r-2", "ppl-3": "r-3" };
 // Femke is lid van de organisatie Haarlem; Test heeft het attribuut gemeente=haarlem; Zoë is van Zandvoort; Ilse beheert het portaal.
-type G = { id: string; username: string; email?: string; firstName?: string; lastName?: string; org: string | null; attributes: Record<string, string[]>; enabled?: boolean; requiredActions?: string[] };
+type G = { id: string; username: string; email?: string; firstName?: string; lastName?: string; org: string | null; orgs?: string[]; attributes: Record<string, string[]>; enabled?: boolean; requiredActions?: string[] };
 const gebruikers: G[] = [
   { id: U(1), username: "femke@haarlem.nl", email: "femke@haarlem.nl", firstName: "Femke", lastName: "de Vries", org: "o-1", attributes: {} },
   { id: U(2), username: "test.haarlem", email: undefined, org: null, attributes: { gemeente: ["haarlem"] } },
@@ -44,10 +44,10 @@ const nepKeycloak = (async (url: string | URL, init?: RequestInit) => {
   if (u.pathname.endsWith("/token")) return json(200, { access_token: "t", expires_in: 300 });
   if (pad === "/organizations") return json(200, [{ id: "o-1", alias: "haarlem", name: "Gemeente Haarlem", domains: [{ name: "haarlem.nl" }] }, { id: "o-2", alias: "zandvoort", name: "Gemeente Zandvoort", domains: [{ name: "zandvoort.nl" }] }]);
   let x = /^\/organizations\/([^/]+)\/members$/.exec(pad);
-  if (x && m === "POST") { const g = gebruikers.find((y) => y.id === JSON.parse(String(init!.body)))!; g.org = x[1]!; return json(201); }
-  if (x) return json(200, gebruikers.filter((g) => g.org === x![1]));
+  if (x && m === "POST") { const g = gebruikers.find((y) => y.id === JSON.parse(String(init!.body)))!; g.org ??= x[1]!; (g.orgs ??= []).push(x[1]!); return json(201); }
+  if (x) return json(200, gebruikers.filter((g) => g.org === x![1] || g.orgs?.includes(x![1]!)));
   x = /^\/organizations\/([^/]+)\/members\/([^/]+)$/.exec(pad);
-  if (x) return gebruikers.some((g) => g.org === x![1] && g.id === x![2]) ? json(200, {}) : json(404, {});
+  if (x) return gebruikers.some((g) => (g.org === x![1] || g.orgs?.includes(x![1]!)) && g.id === x![2]) ? json(200, {}) : json(404, {});
   if (pad === "/users" && m === "POST" && !magAanmaken) return json(403, {});
   if (pad === "/users" && m === "POST") {
     const b = JSON.parse(String(init!.body));
@@ -287,4 +287,76 @@ test("zonder de rechten in Keycloak: een melding met de stap en het herstel, en 
   assert.equal(gebruikers.some((g) => g.username === "hhubeek@haarlem.nl"), false);
   // Met de rechten: gewoon toegevoegd.
   assert.equal((await nieuw("hhubeek@haarlem.nl")).statusCode, 200);
+});
+
+test("account met medewerker: in één gemeente, in meer gemeenten (lid van elk, met thuisgemeente), of bestond al", async () => {
+  const g = async (naam: string, rechten: string[]) => (await pool.query("INSERT INTO groepen (naam, rechten, niveau) VALUES ($1, $2, 3) RETURNING id", [naam, rechten])).rows[0].id;
+  const alles = await g("Accounts en medewerkers GR", ["accounts.view", "accounts.manage", "medewerkers.view", "medewerkers.manage"]);
+  const alleenAccounts = await g("Alleen accounts", ["accounts.view", "accounts.manage"]);
+  const maak = async (email: string, bereik: string[] | null, groep: string) => {
+    const id = (await pool.query("INSERT INTO accounts (email, naam, gemeenten) VALUES ($1, $1, $2) RETURNING id", [email, bereik])).rows[0].id;
+    await pool.query("INSERT INTO lidmaatschappen VALUES ($1, $2)", [id, groep]);
+    return sessie(id);
+  };
+  const gr = await maak("gr@haarlem.nl", null, alles);
+  const acc = await maak("acc@haarlem.nl", ["haarlem"], alleenAccounts);
+  portaalmails.splice(0);
+  mails.splice(0);
+
+  // Eén gemeente: zoals de pagina Medewerkers, met de mail van Keycloak; en de uitnodiging van het portaal.
+  let r = await vraag(cookie["ilse@haarlem.nl"]!, "POST", "/api/accounts", {
+    email: "Demo1@Voorbeeld.nl", naam: "Demo Een", taal: "nl", groepen: [], reden: "Account voor de demo",
+    medewerker: { voornaam: "Demo", achternaam: "Een", niveau: 1, gemeente: "haarlem" },
+  });
+  assert.equal(r.statusCode, 201, r.body);
+  assert.deepEqual(r.json().medewerker, { aangemaakt: true, mail: true, gemeenten: ["haarlem"], zonderOrganisatie: [] });
+  const d1 = gebruikers.find((x) => x.username === "demo1@voorbeeld.nl")!;
+  assert.deepEqual(d1.attributes, { gemeente: ["haarlem"] });
+  assert.deepEqual(rollen[d1.id], ["medewerker", "ppl-1"]);
+  assert.deepEqual(mails.splice(0), [[d1.id, ["UPDATE_PASSWORD", "CONFIGURE_TOTP"]]]);
+  assert.deepEqual(portaalmails.splice(0).map((m) => m.aan), [["demo1@voorbeeld.nl"]]);
+
+  // Meer gemeenten: thuisgemeente Zandvoort, lid van beide organisaties (ook al past het domein bij geen van beide).
+  r = await vraag(gr, "POST", "/api/accounts", {
+    email: "demo2@voorbeeld.nl", naam: "Demo Twee", taal: "nl", groepen: [], gemeenten: ["haarlem", "zandvoort"], reden: "Account voor de demo",
+    medewerker: { voornaam: "Demo", achternaam: "Twee", niveau: 0, gemeente: "zandvoort", gemeenten: ["haarlem", "zandvoort"] },
+  });
+  assert.equal(r.statusCode, 201, r.body);
+  assert.equal(r.json().medewerker.aangemaakt, true);
+  const d2 = gebruikers.find((x) => x.username === "demo2@voorbeeld.nl")!;
+  assert.deepEqual(d2.attributes, { gemeente: ["zandvoort"] });
+  assert.deepEqual([...(d2.orgs ?? [])].sort(), ["o-1", "o-2"]);
+  const a = await eigenaar.query("SELECT details FROM beheer.audit WHERE actie = 'medewerker.aangemaakt' AND details->>'via' = 'account' ORDER BY id");
+  assert.deepEqual(a.rows.map((x) => [x.details.medewerker, x.details.gemeente, x.details.gemeenten]), [["demo1@voorbeeld.nl", "haarlem", ["haarlem"]], ["demo2@voorbeeld.nl", "zandvoort", ["zandvoort", "haarlem"]]]);
+
+  // Bestaat al in Keycloak: het account komt er wel, de medewerker blijft zoals hij was.
+  r = await vraag(gr, "POST", "/api/accounts", {
+    email: "zoe@zandvoort.nl", naam: "Zoë", taal: "nl", groepen: [], gemeenten: ["zandvoort"], reden: "Zoë krijgt toegang",
+    medewerker: { voornaam: "Zoë", achternaam: "Zand", niveau: 3, gemeente: "zandvoort" },
+  });
+  assert.equal(r.statusCode, 201, r.body);
+  assert.deepEqual(r.json().medewerker, { aangemaakt: false, bestondAl: true });
+  assert.deepEqual(rollen[U(3)], ["medewerker", "ppl-1"]);
+
+  // Mislukt in Keycloak: het account blijft, met de melding.
+  magAanmaken = false;
+  r = await vraag(cookie["ilse@haarlem.nl"]!, "POST", "/api/accounts", {
+    email: "demo3@voorbeeld.nl", naam: "Demo Drie", taal: "nl", groepen: [], reden: "Account voor de demo",
+    medewerker: { voornaam: "Demo", achternaam: "Drie", niveau: 0, gemeente: "haarlem" },
+  });
+  magAanmaken = true;
+  assert.equal(r.statusCode, 201, r.body);
+  assert.equal(r.json().medewerker.aangemaakt, false);
+  assert.match(r.json().medewerker.fout, /Keycloak/);
+
+  // Weigert: zonder recht op medewerkers; een gemeente buiten het account; buiten je eigen bereik.
+  const zonder = { email: "x1@voorbeeld.nl", naam: "X", taal: "nl", groepen: [], reden: "Account voor de demo" };
+  r = await vraag(acc, "POST", "/api/accounts", { ...zonder, medewerker: { voornaam: "X", achternaam: "Y", niveau: 0, gemeente: "haarlem" } });
+  assert.equal(r.statusCode, 403);
+  assert.equal((await vraag(acc, "POST", "/api/accounts", zonder)).statusCode, 201, "zonder medewerker mag het wel");
+  r = await vraag(gr, "POST", "/api/accounts", { ...zonder, email: "x2@voorbeeld.nl", gemeenten: ["haarlem"], medewerker: { voornaam: "X", achternaam: "Y", niveau: 0, gemeente: "zandvoort" } });
+  assert.equal(r.json().fout, "medewerker-buiten-bereik");
+  r = await vraag(cookie["ilse@haarlem.nl"]!, "POST", "/api/accounts", { ...zonder, email: "x3@voorbeeld.nl", medewerker: { voornaam: "X", achternaam: "Y", niveau: 0, gemeente: "haarlem", gemeenten: ["zandvoort"] } });
+  assert.equal(r.statusCode, 403);
+  assert.equal(gebruikers.some((x) => /^x[123]@/.test(x.username)), false);
 });

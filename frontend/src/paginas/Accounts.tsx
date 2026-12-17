@@ -176,18 +176,55 @@ function GroepKeuze({ geselecteerd, zet }: { geselecteerd: string[]; zet: (g: st
   );
 }
 
+/** Wat er bij het aanmaken van het account met de medewerker gebeurde (zie de backend). */
+type MwUitkomst =
+  | { aangemaakt: true; mail: boolean; gemeenten: string[]; zonderOrganisatie: string[] }
+  | { aangemaakt: false; bestondAl: true }
+  | { aangemaakt: false; fout: string };
+const MW_UITKOMST = "ab-nieuw-medewerker";
+
+/** De melding op de pagina van het nieuwe account. */
+function mwMelding(u: MwUitkomst, naam: (id: string) => string): Melding {
+  if ("fout" in u) return { soort: "fout", tekst: t("mwFout").replace("{fout}", u.fout) };
+  if ("bestondAl" in u) return { soort: "ok", tekst: t("mwBestondAl") };
+  const delen = [u.mail ? t("mwAangemaakt").replace("{gemeenten}", u.gemeenten.map(naam).join(", ")) : t("mwGeenMail")];
+  if (u.zonderOrganisatie.length) delen.push(t("mwZonderOrganisatie").replace("{gemeenten}", u.zonderOrganisatie.map(naam).join(", ")));
+  return { soort: u.mail && !u.zonderOrganisatie.length ? "ok" : "fout", tekst: delen.join(" ") };
+}
+
 /** Een account toevoegen: een eigen pagina, alleen voor wie accounts beheert. */
-export function NieuwAccount() {
+export function NieuwAccount({ ik }: { ik: Ik }) {
   const [v, zet] = useState({ email: "", naam: "", taal: "nl" as "nl" | "en", groepen: [] as string[], reden: "" });
   // Zonder keuze krijgt het account de gemeente die je nu beheert.
   const [bereik, zetBereik] = useState<string[] | null | undefined>(undefined);
   const g = useLaden(() => api<Gemeenten>("GET", "/api/gemeenten"));
   const huidigBereik = bereik !== undefined ? bereik : g.data?.actief ? [g.data.actief.id] : null;
   const [m, zetM] = useState<Melding>(null);
+  // Ook een medewerker in Keycloak: alleen voor wie medewerkers beheert.
+  const magMw = ik.rechten.includes("medewerkers.manage");
+  const [mw, zetMw] = useState({ aan: false, voornaam: "", achternaam: "", niveau: 0, gemeente: "", gemeenten: [] as string[] });
+  const mwOpties = (g.data?.keuze ?? []).filter((x) => huidigBereik === null || huidigBereik.includes(x.id));
+  const mwGemeenten = mw.gemeenten.filter((x) => mwOpties.some((o) => o.id === x));
+  const mwThuis = mwGemeenten.includes(mw.gemeente) ? mw.gemeente : (mwGemeenten[0] ?? mwOpties[0]?.id ?? "");
+  const zetMwAan = (aan: boolean) => {
+    const [voornaam, ...rest] = v.naam.trim().split(/\s+/);
+    const eerste = huidigBereik?.[0] ?? mwOpties[0]?.id ?? "";
+    zetMw({ ...mw, aan, voornaam: mw.voornaam || (voornaam ?? ""), achternaam: mw.achternaam || rest.join(" "), gemeente: mw.gemeente || eerste, gemeenten: mw.gemeenten.length ? mw.gemeenten : eerste ? [eerste] : [] });
+  };
   const verstuur = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      const { id } = await api<{ id: string }>("POST", "/api/accounts", { ...v, ...(bereik !== undefined ? { gemeenten: bereik } : {}) });
+      const medewerker = magMw && mw.aan
+        ? { voornaam: mw.voornaam.trim(), achternaam: mw.achternaam.trim(), niveau: mw.niveau, gemeente: mwThuis, ...(mwGemeenten.length > 1 ? { gemeenten: mwGemeenten } : {}) }
+        : undefined;
+      const { id, medewerker: uit } = await api<{ id: string; medewerker?: MwUitkomst }>("POST", "/api/accounts", { ...v, ...(bereik !== undefined ? { gemeenten: bereik } : {}), ...(medewerker ? { medewerker } : {}) });
+      try {
+        // Namen in plaats van codes, voor de melding op de volgende pagina.
+        const naam = (x: string) => g.data?.inrichting.find((o) => o.id === x)?.naam ?? x;
+        if (uit) sessionStorage.setItem(MW_UITKOMST, JSON.stringify(uit.aangemaakt ? { ...uit, gemeenten: uit.gemeenten.map(naam), zonderOrganisatie: uit.zonderOrganisatie.map(naam) } : uit));
+      } catch {
+        /* geen opslag: dan alleen de gewone melding */
+      }
       ga(`/accounts/${id}?nieuw=1`);
     } catch (x) {
       zetM({ soort: "fout", tekst: foutTekst(x) });
@@ -216,6 +253,65 @@ export function NieuwAccount() {
         </FormField>
         <GroepKeuze geselecteerd={v.groepen} zet={(groepen) => zet({ ...v, groepen })} />
         <BereikKeuze waarde={huidigBereik} zet={zetBereik} />
+        {magMw && (
+          <fieldset className="ab-vinkjes">
+            <legend>{t("medewerkers")}</legend>
+            <label>
+              <Checkbox checked={mw.aan} onChange={(e) => zetMwAan(e.target.checked)} />
+              <span>{t("mwOok")}</span>
+            </label>
+            <p className="ab-klein">{t("mwOokUitleg")}</p>
+            {mw.aan && (
+              <>
+                <div className="ab-velden-twee">
+                  <FormField label={<FormLabel htmlFor="n-voornaam">{t("voornaam")}</FormLabel>}>
+                    <Textbox id="n-voornaam" required maxLength={100} autoComplete="off" value={mw.voornaam} onChange={(e) => zetMw({ ...mw, voornaam: e.target.value })} />
+                  </FormField>
+                  <FormField label={<FormLabel htmlFor="n-achternaam">{t("achternaam")}</FormLabel>}>
+                    <Textbox id="n-achternaam" required maxLength={100} autoComplete="off" value={mw.achternaam} onChange={(e) => zetMw({ ...mw, achternaam: e.target.value })} />
+                  </FormField>
+                </div>
+                <FormField label={<FormLabel htmlFor="n-niveau">{t("niveau")}</FormLabel>} description={t(`ppl${mw.niveau}` as never)}>
+                  <Select id="n-niveau" value={String(mw.niveau)} onChange={(e) => zetMw({ ...mw, niveau: Number(e.target.value) })}>
+                    {[0, 1, 2, 3].map((n) => (
+                      <SelectOption key={n} value={String(n)}>PPL {n}</SelectOption>
+                    ))}
+                  </Select>
+                </FormField>
+                {mwOpties.length > 1 && (
+                  <>
+                    <fieldset className="ab-vinkjes">
+                      <legend>{t("mwGemeenten")}</legend>
+                      <div className="ab-rechtenraster">
+                      {mwOpties.map((o) => (
+                        <label key={o.id}>
+                          <Checkbox
+                            checked={mwGemeenten.includes(o.id)}
+                            onChange={(e) => {
+                              const nieuw = e.target.checked ? [...mwGemeenten, o.id] : mwGemeenten.filter((x) => x !== o.id);
+                              if (nieuw.length) zetMw({ ...mw, gemeenten: nieuw });
+                            }}
+                          />
+                          <span>{o.naam}</span>
+                        </label>
+                      ))}
+                      </div>
+                    </fieldset>
+                    {mwGemeenten.length > 1 && (
+                      <FormField label={<FormLabel htmlFor="n-thuis">{t("mwThuis")}</FormLabel>} description={t("mwThuisUitleg")}>
+                        <Select id="n-thuis" value={mwThuis} onChange={(e) => zetMw({ ...mw, gemeente: e.target.value })}>
+                          {mwOpties.filter((o) => mwGemeenten.includes(o.id)).map((o) => (
+                            <SelectOption key={o.id} value={o.id}>{o.naam}</SelectOption>
+                          ))}
+                        </Select>
+                      </FormField>
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </fieldset>
+        )}
         <RedenVeld id="n-reden" waarde={v.reden} zet={(reden) => zet({ ...v, reden })} />
         <div className="ab-knoppen">
           <PrimaryActionButton type="submit">{t("accountNieuw")}</PrimaryActionButton>
@@ -367,7 +463,20 @@ interface AccountDetailData {
 
 export function AccountDetail({ ik, id }: { ik: Ik; id: string }) {
   const a = useLaden(() => api<AccountDetailData>("GET", `/api/accounts/${id}`));
-  const [m, zetM] = useState<Melding>(new URLSearchParams(location.search).get("nieuw") ? { soort: "ok", tekst: t("accountAangemaakt") } : null);
+  const [m, zetM] = useState<Melding>(() => {
+    if (!new URLSearchParams(location.search).get("nieuw")) return null;
+    // Met een medewerker erbij: ook wat daarmee gebeurde (eenmalig, uit de sessie van het tabblad).
+    let uit: MwUitkomst | null = null;
+    try {
+      uit = JSON.parse(sessionStorage.getItem(MW_UITKOMST) ?? "null");
+      sessionStorage.removeItem(MW_UITKOMST);
+    } catch {
+      uit = null;
+    }
+    if (!uit) return { soort: "ok", tekst: t("accountAangemaakt") };
+    const mm = mwMelding(uit, (x) => x);
+    return mm && { soort: mm.soort, tekst: `${t("accountAangemaakt")} ${mm.tekst}` };
+  });
   const [status, zetStatus] = useState({ status: "geblokkeerd", ingang: "", reden: "" });
   const [groepen, zetGroepen] = useState<string[] | null>(null);
   const [groepReden, zetGroepReden] = useState("");
