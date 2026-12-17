@@ -192,6 +192,76 @@ function mwMelding(u: MwUitkomst, naam: (id: string) => string): Melding {
   return { soort: u.mail && !u.zonderOrganisatie.length ? "ok" : "fout", tekst: delen.join(" ") };
 }
 
+type MwVelden = { voornaam: string; achternaam: string; niveau: number; gemeente: string; gemeenten: string[] };
+
+/** Wat naar de backend gaat: de thuisgemeente, en de gemeenten als het er meer zijn (alleen gemeenten uit `opties`). */
+function mwVerzoek(mw: MwVelden, opties: { id: string }[]) {
+  const gemeenten = mw.gemeenten.filter((x) => opties.some((o) => o.id === x));
+  const gemeente = gemeenten.includes(mw.gemeente) ? mw.gemeente : (gemeenten[0] ?? opties[0]?.id ?? "");
+  return { voornaam: mw.voornaam.trim(), achternaam: mw.achternaam.trim(), niveau: mw.niveau, gemeente, ...(gemeenten.length > 1 ? { gemeenten } : {}) };
+}
+
+/** Beginwaarden: voor- en achternaam uit de naam, de eerste gemeente. */
+function mwBegin(naam: string, eerste: string): MwVelden {
+  const [voornaam, ...rest] = naam.trim().split(/\s+/);
+  return { voornaam: voornaam ?? "", achternaam: rest.join(" "), niveau: 0, gemeente: eerste, gemeenten: eerste ? [eerste] : [] };
+}
+
+/** Voornaam, achternaam, niveau en (bij meer gemeenten) de gemeenten en de thuisgemeente. */
+function MedewerkerVelden({ mw, zet, opties, voorvoegsel = "n" }: { mw: MwVelden; zet: (x: Partial<MwVelden>) => void; opties: { id: string; naam: string }[]; voorvoegsel?: string }) {
+  const gekozen = mw.gemeenten.filter((x) => opties.some((o) => o.id === x));
+  const thuis = mwVerzoek(mw, opties).gemeente;
+  return (
+    <>
+      <div className="ab-velden-twee">
+        <FormField label={<FormLabel htmlFor={`${voorvoegsel}-voornaam`}>{t("voornaam")}</FormLabel>}>
+          <Textbox id={`${voorvoegsel}-voornaam`} required maxLength={100} autoComplete="off" value={mw.voornaam} onChange={(e) => zet({ voornaam: e.target.value })} />
+        </FormField>
+        <FormField label={<FormLabel htmlFor={`${voorvoegsel}-achternaam`}>{t("achternaam")}</FormLabel>}>
+          <Textbox id={`${voorvoegsel}-achternaam`} required maxLength={100} autoComplete="off" value={mw.achternaam} onChange={(e) => zet({ achternaam: e.target.value })} />
+        </FormField>
+      </div>
+      <FormField label={<FormLabel htmlFor={`${voorvoegsel}-niveau`}>{t("niveau")}</FormLabel>} description={t(`ppl${mw.niveau}` as never)}>
+        <Select id={`${voorvoegsel}-niveau`} value={String(mw.niveau)} onChange={(e) => zet({ niveau: Number(e.target.value) })}>
+          {[0, 1, 2, 3].map((n) => (
+            <SelectOption key={n} value={String(n)}>PPL {n}</SelectOption>
+          ))}
+        </Select>
+      </FormField>
+      {opties.length > 1 && (
+        <>
+          <fieldset className="ab-vinkjes">
+            <legend>{t("mwGemeenten")}</legend>
+            <div className="ab-rechtenraster">
+              {opties.map((o) => (
+                <label key={o.id}>
+                  <Checkbox
+                    checked={gekozen.includes(o.id)}
+                    onChange={(e) => {
+                      const nieuw = e.target.checked ? [...gekozen, o.id] : gekozen.filter((x) => x !== o.id);
+                      if (nieuw.length) zet({ gemeenten: nieuw });
+                    }}
+                  />
+                  <span>{o.naam}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {gekozen.length > 1 && (
+            <FormField label={<FormLabel htmlFor={`${voorvoegsel}-thuis`}>{t("mwThuis")}</FormLabel>} description={t("mwThuisUitleg")}>
+              <Select id={`${voorvoegsel}-thuis`} value={thuis} onChange={(e) => zet({ gemeente: e.target.value })}>
+                {opties.filter((o) => gekozen.includes(o.id)).map((o) => (
+                  <SelectOption key={o.id} value={o.id}>{o.naam}</SelectOption>
+                ))}
+              </Select>
+            </FormField>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 /** Een account toevoegen: een eigen pagina, alleen voor wie accounts beheert. */
 export function NieuwAccount({ ik }: { ik: Ik }) {
   const [v, zet] = useState({ email: "", naam: "", taal: "nl" as "nl" | "en", groepen: [] as string[], reden: "" });
@@ -202,21 +272,16 @@ export function NieuwAccount({ ik }: { ik: Ik }) {
   const [m, zetM] = useState<Melding>(null);
   // Ook een medewerker in Keycloak: alleen voor wie medewerkers beheert.
   const magMw = ik.rechten.includes("medewerkers.manage");
-  const [mw, zetMw] = useState({ aan: false, voornaam: "", achternaam: "", niveau: 0, gemeente: "", gemeenten: [] as string[] });
+  const [mw, zetMw] = useState<MwVelden & { aan: boolean }>({ aan: false, voornaam: "", achternaam: "", niveau: 0, gemeente: "", gemeenten: [] });
   const mwOpties = (g.data?.keuze ?? []).filter((x) => huidigBereik === null || huidigBereik.includes(x.id));
-  const mwGemeenten = mw.gemeenten.filter((x) => mwOpties.some((o) => o.id === x));
-  const mwThuis = mwGemeenten.includes(mw.gemeente) ? mw.gemeente : (mwGemeenten[0] ?? mwOpties[0]?.id ?? "");
   const zetMwAan = (aan: boolean) => {
-    const [voornaam, ...rest] = v.naam.trim().split(/\s+/);
-    const eerste = huidigBereik?.[0] ?? mwOpties[0]?.id ?? "";
-    zetMw({ ...mw, aan, voornaam: mw.voornaam || (voornaam ?? ""), achternaam: mw.achternaam || rest.join(" "), gemeente: mw.gemeente || eerste, gemeenten: mw.gemeenten.length ? mw.gemeenten : eerste ? [eerste] : [] });
+    const begin = mwBegin(v.naam, huidigBereik?.[0] ?? mwOpties[0]?.id ?? "");
+    zetMw({ ...begin, ...(mw.voornaam || mw.achternaam ? { voornaam: mw.voornaam, achternaam: mw.achternaam, niveau: mw.niveau } : {}), aan });
   };
   const verstuur = async (e: FormEvent) => {
     e.preventDefault();
     try {
-      const medewerker = magMw && mw.aan
-        ? { voornaam: mw.voornaam.trim(), achternaam: mw.achternaam.trim(), niveau: mw.niveau, gemeente: mwThuis, ...(mwGemeenten.length > 1 ? { gemeenten: mwGemeenten } : {}) }
-        : undefined;
+      const medewerker = magMw && mw.aan ? mwVerzoek(mw, mwOpties) : undefined;
       const { id, medewerker: uit } = await api<{ id: string; medewerker?: MwUitkomst }>("POST", "/api/accounts", { ...v, ...(bereik !== undefined ? { gemeenten: bereik } : {}), ...(medewerker ? { medewerker } : {}) });
       try {
         // Namen in plaats van codes, voor de melding op de volgende pagina.
@@ -261,55 +326,7 @@ export function NieuwAccount({ ik }: { ik: Ik }) {
               <span>{t("mwOok")}</span>
             </label>
             <p className="ab-klein">{t("mwOokUitleg")}</p>
-            {mw.aan && (
-              <>
-                <div className="ab-velden-twee">
-                  <FormField label={<FormLabel htmlFor="n-voornaam">{t("voornaam")}</FormLabel>}>
-                    <Textbox id="n-voornaam" required maxLength={100} autoComplete="off" value={mw.voornaam} onChange={(e) => zetMw({ ...mw, voornaam: e.target.value })} />
-                  </FormField>
-                  <FormField label={<FormLabel htmlFor="n-achternaam">{t("achternaam")}</FormLabel>}>
-                    <Textbox id="n-achternaam" required maxLength={100} autoComplete="off" value={mw.achternaam} onChange={(e) => zetMw({ ...mw, achternaam: e.target.value })} />
-                  </FormField>
-                </div>
-                <FormField label={<FormLabel htmlFor="n-niveau">{t("niveau")}</FormLabel>} description={t(`ppl${mw.niveau}` as never)}>
-                  <Select id="n-niveau" value={String(mw.niveau)} onChange={(e) => zetMw({ ...mw, niveau: Number(e.target.value) })}>
-                    {[0, 1, 2, 3].map((n) => (
-                      <SelectOption key={n} value={String(n)}>PPL {n}</SelectOption>
-                    ))}
-                  </Select>
-                </FormField>
-                {mwOpties.length > 1 && (
-                  <>
-                    <fieldset className="ab-vinkjes">
-                      <legend>{t("mwGemeenten")}</legend>
-                      <div className="ab-rechtenraster">
-                      {mwOpties.map((o) => (
-                        <label key={o.id}>
-                          <Checkbox
-                            checked={mwGemeenten.includes(o.id)}
-                            onChange={(e) => {
-                              const nieuw = e.target.checked ? [...mwGemeenten, o.id] : mwGemeenten.filter((x) => x !== o.id);
-                              if (nieuw.length) zetMw({ ...mw, gemeenten: nieuw });
-                            }}
-                          />
-                          <span>{o.naam}</span>
-                        </label>
-                      ))}
-                      </div>
-                    </fieldset>
-                    {mwGemeenten.length > 1 && (
-                      <FormField label={<FormLabel htmlFor="n-thuis">{t("mwThuis")}</FormLabel>} description={t("mwThuisUitleg")}>
-                        <Select id="n-thuis" value={mwThuis} onChange={(e) => zetMw({ ...mw, gemeente: e.target.value })}>
-                          {mwOpties.filter((o) => mwGemeenten.includes(o.id)).map((o) => (
-                            <SelectOption key={o.id} value={o.id}>{o.naam}</SelectOption>
-                          ))}
-                        </Select>
-                      </FormField>
-                    )}
-                  </>
-                )}
-              </>
-            )}
+            {mw.aan && <MedewerkerVelden mw={mw} zet={(x) => zetMw({ ...mw, ...x })} opties={mwOpties} />}
           </fieldset>
         )}
         <RedenVeld id="n-reden" waarde={v.reden} zet={(reden) => zet({ ...v, reden })} />
@@ -458,6 +475,8 @@ interface AccountDetailData {
   bereik: string[] | null;
   groepen: { id: string; naam: string; niveau: number }[];
   actieveSessies: number;
+  /** Heeft het e-mailadres een inlogaccount in Keycloak? null: niet bekend. */
+  inlogaccount: boolean | null;
   wijzigingen: { id: string; status: string; reden: string; ingang: string; uitgevoerd: string | null; door: string; geannuleerd: string | null; reden_annulering: string | null; geannuleerd_door: string | null }[];
 }
 
@@ -486,6 +505,8 @@ export function AccountDetail({ ik, id }: { ik: Ik; id: string }) {
   const [bereikReden, zetBereikReden] = useState("");
   const gem = useLaden(() => api<Gemeenten>("GET", "/api/gemeenten"));
   const kan = ik.rechten.includes("accounts.manage") && a.data?.beheerbaar;
+  const magMw = ik.rechten.includes("medewerkers.manage");
+  const [mw, zetMw] = useState<(MwVelden & { reden: string }) | null>(null);
 
   const doe = async (f: () => Promise<unknown>, daarna?: () => void) => {
     try {
@@ -503,6 +524,9 @@ export function AccountDetail({ ik, id }: { ik: Ik; id: string }) {
   const d = a.data;
   const huidigeGroepen = groepen ?? d.groepen.map((g) => g.id);
   const gg = gegevens ?? { naam: d.naam, taal: d.taal ?? "nl" };
+  // De gemeenten waarin de medewerker kan: die van het account (en die je zelf beheert).
+  const mwOpties = (gem.data?.keuze ?? []).filter((x) => d.bereik === null || d.bereik.includes(x.id));
+  const mwv = mw ?? { ...mwBegin(d.naam, d.bereik?.[0] ?? mwOpties[0]?.id ?? ""), reden: "" };
 
   return (
     <>
@@ -561,6 +585,35 @@ export function AccountDetail({ ik, id }: { ik: Ik; id: string }) {
             </form>
           </div>
           <div className="ab-kolom">
+            {d.inlogaccount !== null && (
+              <form
+                className="ab-kaart ab-blok"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  doe(async () => {
+                    const naam = (x: string) => gem.data?.inrichting.find((o) => o.id === x)?.naam ?? x;
+                    const uit = await api<MwUitkomst>("POST", `/api/accounts/${id}/medewerker`, { ...mwVerzoek(mwv, mwOpties), reden: mwv.reden });
+                    zetMw(null);
+                    // Na doe() staat er "opgeslagen"; daarna de eigen melding.
+                    setTimeout(() => zetM(mwMelding(uit.aangemaakt ? { ...uit, gemeenten: uit.gemeenten.map(naam), zonderOrganisatie: uit.zonderOrganisatie.map(naam) } : uit, (x) => x)), 0);
+                  });
+                }}
+              >
+                <Heading2>{t("mwInlogaccount")}</Heading2>
+                {d.inlogaccount ? (
+                  <Paragraph className="ab-klein">{t("mwHeeftInlogaccount")}</Paragraph>
+                ) : !magMw ? (
+                  <Paragraph className="ab-klein">{t("mwGeenInlogaccountZonderRecht")}</Paragraph>
+                ) : (
+                  <>
+                    <Paragraph className="ab-klein">{t("mwGeenInlogaccount")}</Paragraph>
+                    <MedewerkerVelden voorvoegsel="m" mw={mwv} zet={(x) => zetMw({ ...mwv, ...x })} opties={mwOpties} />
+                    <RedenVeld id="m-reden" waarde={mwv.reden} zet={(reden) => zetMw({ ...mwv, reden })} />
+                    <div><PrimaryActionButton type="submit">{t("mwAanmaken")}</PrimaryActionButton></div>
+                  </>
+                )}
+              </form>
+            )}
             <form className="ab-kaart ab-blok" onSubmit={(e) => { e.preventDefault(); doe(() => api("POST", `/api/accounts/${id}/status`, { status: status.status, reden: status.reden, ...(status.ingang ? { ingang: new Date(status.ingang).toISOString() } : {}) }), () => zetStatus({ status: "geblokkeerd", ingang: "", reden: "" })); }}>
               <Heading2>{t("statusWijzigen")}</Heading2>
               <Paragraph className="ab-klein">{t("statusUitleg")}</Paragraph>

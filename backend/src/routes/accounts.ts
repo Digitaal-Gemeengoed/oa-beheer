@@ -46,6 +46,16 @@ type MedewerkerUitkomst =
 export async function accountRoutes(app: FastifyInstance): Promise<void> {
   const d = app.diensten;
 
+  /** De medewerker: alleen met het recht op medewerkers, in gemeenten van het account (en dus binnen je eigen bereik). */
+  const toetsMedewerker = (req: FastifyRequest, mw: { gemeente: string; gemeenten?: string[] }, bereik: string[] | null): string[] => {
+    const gemeenten = [...new Set([mw.gemeente, ...(mw.gemeenten ?? [])])];
+    vereis(req, "medewerkers.manage");
+    if (!d.keycloak) throw new AppFout(409, "keycloak-uit", "Het portaal is niet met Keycloak verbonden (beheer.sh keycloak op VPS 1).");
+    toetsBereik(req, gemeenten);
+    if (bereik && gemeenten.some((g) => !bereik.includes(g))) throw new AppFout(400, "medewerker-buiten-bereik", "De medewerker kan alleen in gemeenten waar het account bij hoort.");
+    return gemeenten;
+  };
+
   /**
    * Ook een medewerker in Keycloak, met de thuisgemeente als attribuut. Bij meer
    * gemeenten: lid van de organisatie van elk daarvan, de thuisgemeente inbegrepen
@@ -59,6 +69,7 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
     email: string,
     mw: { voornaam: string; achternaam: string; niveau: 0 | 1 | 2 | 3; gemeente: string },
     gemeenten: string[],
+    reden: string,
   ): Promise<MedewerkerUitkomst> => {
     const kc = d.keycloak!;
     const p = req.persoon!;
@@ -69,7 +80,7 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
       if (gemeenten.length > 1) for (const g of gemeenten) if (!(await kc.voegToeAanGemeente(medewerker.id, g))) zonderOrganisatie.push(g);
       await schrijfAudit(d.pool, {
         account: p.id, email: p.email, actie: "medewerker.aangemaakt", doel: medewerker.id, ip: req.ip, resultaat: "ok",
-        details: { gemeente: mw.gemeente, gemeenten, medewerker: email, niveau: mw.niveau, via: "account", account, reden: req.body && (req.body as { reden?: string }).reden, mail },
+        details: { gemeente: mw.gemeente, gemeenten, medewerker: email, niveau: mw.niveau, via: "account", account, reden, mail },
       });
       return { aangemaakt: true, mail, gemeenten, zonderOrganisatie };
     } catch (e) {
@@ -112,7 +123,9 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
     )).rows;
     const sessies = (await d.pool.query("SELECT count(*)::int AS n FROM sessies WHERE account = $1 AND beeindigd IS NULL AND hard_einde > now()", [a.id])).rows[0].n;
     const laatst = (await d.pool.query("SELECT max(laatst_actief) AS t FROM sessies WHERE account = $1", [a.id])).rows[0].t;
-    return { ...a, groepen, wijzigingen, actieveSessies: sessies, laatst_actief: laatst, beheerbaar: req.persoon!.rechten.has("accounts.manage") && magBeheren(req.persoon!, a) === null };
+    // Heeft dit e-mailadres al een inlogaccount in Keycloak? null: niet bekend (geen Keycloak, of geen recht op medewerkers).
+    const inlogaccount = d.keycloak && req.persoon!.rechten.has("medewerkers.view") ? await d.keycloak.bestaat(a.email).catch(() => null) : null;
+    return { ...a, groepen, wijzigingen, actieveSessies: sessies, laatst_actief: laatst, inlogaccount, beheerbaar: req.persoon!.rechten.has("accounts.manage") && magBeheren(req.persoon!, a) === null };
   });
 
   /** Een account toevoegen. Nooit door zelf aan te melden; de persoon logt in via Keycloak met dit e-mailadres. */
@@ -150,14 +163,7 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
       // Zonder keuze: de gemeente die je nu beheert (of GR-breed als de inrichting geen gemeenten noemt).
       const bereik = req.body.gemeenten !== undefined ? req.body.gemeenten : p.gemeente ? [p.gemeente] : null;
       toetsBereik(req, bereik);
-      // De medewerker: alleen met het recht op medewerkers, in gemeenten van het account (en dus binnen je eigen bereik).
-      const mwGemeenten = mw ? [...new Set([mw.gemeente, ...(mw.gemeenten ?? [])])] : [];
-      if (mw) {
-        vereis(req, "medewerkers.manage");
-        if (!d.keycloak) throw new AppFout(409, "keycloak-uit", "Het portaal is niet met Keycloak verbonden (beheer.sh keycloak op VPS 1); maak het account zonder medewerker aan.");
-        toetsBereik(req, mwGemeenten);
-        if (bereik && mwGemeenten.some((g) => !bereik.includes(g))) throw new AppFout(400, "medewerker-buiten-bereik", "De medewerker kan alleen in gemeenten waar het account bij hoort.");
-      }
+      const mwGemeenten = mw ? toetsMedewerker(req, mw, bereik) : [];
       const email = req.body.email.toLowerCase();
       const id = await inTransactie(d.pool, async (c) => {
         const bestaat = await c.query("SELECT 1 FROM accounts WHERE email = $1", [email]);
@@ -169,7 +175,7 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
       });
       // Eerst de medewerker, zodat de uitnodiging en de mail van Keycloak kort na elkaar komen.
       let medewerker: MedewerkerUitkomst | undefined;
-      if (mw) medewerker = await maakOokMedewerker(req, id, email, mw, mwGemeenten);
+      if (mw) medewerker = await maakOokMedewerker(req, id, email, mw, mwGemeenten, req.body.reden);
       await d.mailer.verstuur(uitnodiging(p.naam, email, req.body.taal, d.config.herkomst)).catch((e) => req.log.error({ fout: (e as Error).message }, "uitnodiging niet verstuurd"));
       return antwoord.code(201).send({ id, ...(medewerker ? { medewerker } : {}) });
     },
@@ -226,6 +232,28 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
       await d.pool.query("UPDATE accounts SET gemeenten = $2 WHERE id = $1", [a.id, req.body.gemeenten]);
       await schrijfAudit(d.pool, { account: p.id, email: p.email, actie: "account.gemeenten", doel: a.id, ip: req.ip, resultaat: "ok", details: { oud: a.bereik ?? "alle", nieuw: req.body.gemeenten ?? "alle", reden: req.body.reden } });
       return {};
+    },
+  );
+
+  /** Voor een bestaand account de medewerker in Keycloak aanmaken (inlogaccount), zoals bij Account toevoegen. */
+  app.post<{ Params: { id: string }; Body: { voornaam: string; achternaam: string; niveau: 0 | 1 | 2 | 3; gemeente: string; gemeenten?: string[]; reden: string } }>(
+    "/api/accounts/:id/medewerker",
+    {
+      schema: {
+        params: { type: "object", properties: { id: UUID } },
+        body: { ...MEDEWERKER, required: [...MEDEWERKER.required, "reden"], properties: { ...MEDEWERKER.properties, reden: REDEN } },
+      },
+    },
+    async (req) => {
+      vereis(req, "accounts.manage");
+      const a = await laadDoel(d.pool, req.params.id);
+      weigerAls(magBeheren(req.persoon!, a));
+      const { reden, ...mw } = req.body;
+      const gemeenten = toetsMedewerker(req, mw, a.bereik ?? null);
+      const uit = await maakOokMedewerker(req, a.id, a.email.toLowerCase(), mw, gemeenten, reden);
+      if ("bestondAl" in uit) throw new AppFout(409, "bestaat-al", "Er is in Keycloak al een inlogaccount met dit e-mailadres.");
+      if ("fout" in uit) throw new AppFout(502, "keycloak-fout", uit.fout);
+      return uit;
     },
   );
 

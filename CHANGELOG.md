@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 0.27.0 — 2026-12-17
+
+- Pagina van een account: het blok *Inlogaccount* zegt of het e-mailadres een inlogaccount in Keycloak heeft. Zo niet, dan maak je daar de medewerker aan (knop *Medewerker aanmaken*), met dezelfde velden als bij Account toevoegen: voornaam, achternaam, niveau, en bij meer gemeenten de gemeenten en de thuisgemeente. Alleen met het recht *medewerkers beheren*, met een reden voor de audit. Bedoeld voor accounts die al bestonden zonder inlogaccount.
+- `GET /api/accounts/:id` geeft `inlogaccount` (ja, nee, of onbekend); nieuw: `POST /api/accounts/:id/medewerker`.
+
 ## 0.26.0 — 2026-12-17
 
 - Account toevoegen: met het vinkje *Ook een inlogaccount voor de Office Assistent aanmaken (medewerker)* maakt het portaal meteen de medewerker in Keycloak aan, zoals de pagina Medewerkers: voornaam, achternaam, niveau (PPL) en de mail van Keycloak om een wachtwoord en de authenticator in te stellen. Alleen met het recht *medewerkers beheren*, en alleen in gemeenten van het account.

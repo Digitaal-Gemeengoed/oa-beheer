@@ -360,3 +360,28 @@ test("account met medewerker: in één gemeente, in meer gemeenten (lid van elk,
   assert.equal(r.statusCode, 403);
   assert.equal(gebruikers.some((x) => /^x[123]@/.test(x.username)), false);
 });
+
+test("accountpagina: inlogaccount ja of nee, en de medewerker achteraf aanmaken", async () => {
+  // Een portaalaccount zonder inlogaccount in Keycloak (zoals de demo-accounts van vóór 0.26.0).
+  const id = (await pool.query("INSERT INTO accounts (email, naam, gemeenten) VALUES ('later@voorbeeld.nl', 'Later', '{haarlem}') RETURNING id")).rows[0].id;
+  const ilse = cookie["ilse@haarlem.nl"]!;
+  assert.equal((await vraag(ilse, "GET", `/api/accounts/${id}`)).json().inlogaccount, false);
+  mails.splice(0);
+
+  const velden = { voornaam: "Lot", achternaam: "Later", niveau: 1, gemeente: "haarlem", reden: "Inlogaccount voor de demo" };
+  // Niet buiten de gemeenten van het account, en niet zonder recht op medewerkers.
+  assert.equal((await vraag(ilse, "POST", `/api/accounts/${id}/medewerker`, { ...velden, gemeente: "zandvoort" })).statusCode, 403);
+  assert.equal((await vraag(cookie["kijk@haarlem.nl"]!, "POST", `/api/accounts/${id}/medewerker`, velden)).statusCode, 403);
+
+  const r = await vraag(ilse, "POST", `/api/accounts/${id}/medewerker`, velden);
+  assert.equal(r.statusCode, 200, r.body);
+  assert.deepEqual(r.json(), { aangemaakt: true, mail: true, gemeenten: ["haarlem"], zonderOrganisatie: [] });
+  const g = gebruikers.find((x) => x.username === "later@voorbeeld.nl")!;
+  assert.deepEqual(rollen[g.id], ["medewerker", "ppl-1"]);
+  assert.deepEqual(mails.splice(0), [[g.id, ["UPDATE_PASSWORD", "CONFIGURE_TOTP"]]]);
+  assert.equal((await vraag(ilse, "GET", `/api/accounts/${id}`)).json().inlogaccount, true);
+  // Een tweede keer: bestaat al.
+  assert.equal((await vraag(ilse, "POST", `/api/accounts/${id}/medewerker`, velden)).json().fout, "bestaat-al");
+  const a = await eigenaar.query("SELECT details FROM beheer.audit WHERE actie = 'medewerker.aangemaakt' AND details->>'medewerker' = 'later@voorbeeld.nl'");
+  assert.equal(a.rows[0].details.reden, "Inlogaccount voor de demo");
+});
